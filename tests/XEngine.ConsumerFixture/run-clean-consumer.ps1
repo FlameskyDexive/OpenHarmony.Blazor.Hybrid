@@ -580,8 +580,9 @@ finally {
         $resolvedWorkRoot = [IO.Path]::GetFullPath($workRoot)
         $resolvedTempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
         if ($resolvedWorkRoot.StartsWith($resolvedTempRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            & dotnet build-server shutdown 2>$null | Out-Null
             Get-ChildItem $feedRoot -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
-            Remove-Item -LiteralPath $resolvedWorkRoot -Recurse -Force
+            Remove-Item -LiteralPath $resolvedWorkRoot -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     elseif (-not $succeeded) {
