@@ -6,13 +6,15 @@ param(
     [string] $PublishAotCrossPackageSha256,
     [string] $SdkRoot = (Join-Path $env:LOCALAPPDATA 'OpenHarmony\Sdk'),
     [string] $OutputRoot = (Join-Path $PSScriptRoot '..\..\artifacts\xengine-consumer'),
+    [string] $RuntimeVersion = '11.0.1-ohos.1-preview.1',
+    [string] $PublishAotCrossVersion = '11.0.1-ohos.1-preview.1',
     [switch] $KeepWorkDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 
-$script:RuntimeVersion = '10.0.10-ohos.2-preview.1'
-$script:PublishAotCrossVersion = '42.42.42-dev'
+$script:RuntimeVersion = $RuntimeVersion
+$script:PublishAotCrossVersion = $PublishAotCrossVersion
 $script:RuntimePackageNames = @(
     "OpenHarmony.NET.Runtime.NativeAot.x86_64.$script:RuntimeVersion.nupkg",
     "OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.$script:RuntimeVersion.nupkg"
@@ -282,6 +284,25 @@ function Get-MSBuildToolsPath {
     return (Resolve-Path $toolsPath).Path
 }
 
+function Get-BinlogReplayType {
+    param([string] $MSBuildToolsPath = (Get-MSBuildToolsPath))
+
+    try {
+        [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.Framework.dll')) | Out-Null
+        $msbuildAsm = [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.dll'))
+        return $msbuildAsm.GetType('Microsoft.Build.Logging.BinaryLogReplayEventSource', $false)
+    }
+    catch {
+        return $null
+    }
+}
+
+function Get-BinlogReplayLinesViaDotNet {
+    param([Parameter(Mandatory = $true)][string] $Path)
+
+    return @(Invoke-CheckedDotNet -Arguments @('msbuild', (Resolve-Path $Path).Path, '-nologo', '-v:diag'))
+}
+
 function Assert-NoBinlogSourceLeaks {
     param(
         [Parameter(Mandatory = $true)][string[]] $Paths,
@@ -289,29 +310,44 @@ function Assert-NoBinlogSourceLeaks {
         [string] $MSBuildToolsPath = (Get-MSBuildToolsPath)
     )
 
-    [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.Framework.dll')) | Out-Null
-    [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.dll')) | Out-Null
-
+    $replayType = Get-BinlogReplayType -MSBuildToolsPath $MSBuildToolsPath
     foreach ($path in $Paths) {
         if (-not (Test-Path $path -PathType Leaf)) { throw "MSBuild binary log was not found: $path" }
         $state = [pscustomobject]@{ Leak = $null }
-        $eventSource = [Microsoft.Build.Logging.BinaryLogReplayEventSource]::new()
-        $handler = [Microsoft.Build.Framework.AnyEventHandler]{
-            param($sender, $eventArgs)
-            if ($null -ne $state.Leak) { return }
-            foreach ($root in $ForbiddenRoots) {
-                foreach ($candidate in @($root, ($root -replace '\\', '/'))) {
-                    if (-not [string]::IsNullOrWhiteSpace($candidate) -and
-                        (Test-StructuredValueContainsText -Value $eventArgs -Text $candidate)) {
-                        $state.Leak = $candidate
-                        return
+        if ($null -ne $replayType) {
+            $eventSource = [Activator]::CreateInstance($replayType)
+            $handler = [Microsoft.Build.Framework.AnyEventHandler]{
+                param($sender, $eventArgs)
+                if ($null -ne $state.Leak) { return }
+                foreach ($root in $ForbiddenRoots) {
+                    foreach ($candidate in @($root, ($root -replace '\\', '/'))) {
+                        if (-not [string]::IsNullOrWhiteSpace($candidate) -and
+                            (Test-StructuredValueContainsText -Value $eventArgs -Text $candidate)) {
+                            $state.Leak = $candidate
+                            return
+                        }
                     }
                 }
             }
+            $eventSource.add_AnyEventRaised($handler)
+            try { $eventSource.Replay((Resolve-Path $path).Path) }
+            finally { $eventSource.remove_AnyEventRaised($handler) }
         }
-        $eventSource.add_AnyEventRaised($handler)
-        try { $eventSource.Replay((Resolve-Path $path).Path) }
-        finally { $eventSource.remove_AnyEventRaised($handler) }
+        else {
+            foreach ($line in (Get-BinlogReplayLinesViaDotNet -Path $path)) {
+                foreach ($root in $ForbiddenRoots) {
+                    foreach ($candidate in @($root, ($root -replace '\\', '/'))) {
+                        if (-not [string]::IsNullOrWhiteSpace($candidate) -and
+                            ([string]$line).Contains($candidate, [StringComparison]::OrdinalIgnoreCase)) {
+                            $state.Leak = $candidate
+                            break
+                        }
+                    }
+                    if ($null -ne $state.Leak) { break }
+                }
+                if ($null -ne $state.Leak) { break }
+            }
+        }
         if ($null -ne $state.Leak) { throw "Clean consumer output contains forbidden local path '$($state.Leak)': $path" }
     }
 }
@@ -323,22 +359,30 @@ function Assert-BinlogContainsText {
         [string] $MSBuildToolsPath = (Get-MSBuildToolsPath)
     )
 
-    [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.Framework.dll')) | Out-Null
-    [Reflection.Assembly]::LoadFrom((Join-Path $MSBuildToolsPath 'Microsoft.Build.dll')) | Out-Null
-
+    $replayType = Get-BinlogReplayType -MSBuildToolsPath $MSBuildToolsPath
     foreach ($path in $Paths) {
         if (-not (Test-Path $path -PathType Leaf)) { throw "MSBuild binary log was not found: $path" }
         $state = [pscustomobject]@{ Found = $false }
-        $eventSource = [Microsoft.Build.Logging.BinaryLogReplayEventSource]::new()
-        $handler = [Microsoft.Build.Framework.AnyEventHandler]{
-            param($sender, $eventArgs)
-            if (-not $state.Found -and (Test-StructuredValueContainsText -Value $eventArgs -Text $Text)) {
-                $state.Found = $true
+        if ($null -ne $replayType) {
+            $eventSource = [Activator]::CreateInstance($replayType)
+            $handler = [Microsoft.Build.Framework.AnyEventHandler]{
+                param($sender, $eventArgs)
+                if (-not $state.Found -and (Test-StructuredValueContainsText -Value $eventArgs -Text $Text)) {
+                    $state.Found = $true
+                }
+            }
+            $eventSource.add_AnyEventRaised($handler)
+            try { $eventSource.Replay((Resolve-Path $path).Path) }
+            finally { $eventSource.remove_AnyEventRaised($handler) }
+        }
+        else {
+            foreach ($line in (Get-BinlogReplayLinesViaDotNet -Path $path)) {
+                if (([string]$line).Contains($Text, [StringComparison]::OrdinalIgnoreCase)) {
+                    $state.Found = $true
+                    break
+                }
             }
         }
-        $eventSource.add_AnyEventRaised($handler)
-        try { $eventSource.Replay((Resolve-Path $path).Path) }
-        finally { $eventSource.remove_AnyEventRaised($handler) }
         if (-not $state.Found) { throw "MSBuild binary log did not contain required text '$Text': $path" }
     }
 }

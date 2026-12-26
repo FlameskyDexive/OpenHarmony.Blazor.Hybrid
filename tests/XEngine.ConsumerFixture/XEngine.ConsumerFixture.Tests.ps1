@@ -16,8 +16,8 @@ Describe 'XEngine clean consumer fixture' {
             'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a',
             'OpenHarmony.NET.Runtime.NativeAot.x86_64'
         )
-        @($references | Where-Object Include -like 'OpenHarmony.NET.Runtime.NativeAot.*' | Select-Object -ExpandProperty Version -Unique) | Should -Be @('10.0.10-ohos.2-preview.1')
-        @($references | Where-Object Include -eq 'OpenHarmony.NET.PublishAotCross' | Select-Object -ExpandProperty Version -Unique) | Should -Be @('42.42.42-dev')
+        @($references | Where-Object Include -like 'OpenHarmony.NET.Runtime.NativeAot.*' | Select-Object -ExpandProperty Version -Unique) | Should -Be @('11.0.1-ohos.1-preview.1')
+        @($references | Where-Object Include -eq 'OpenHarmony.NET.PublishAotCross' | Select-Object -ExpandProperty Version -Unique) | Should -Be @('11.0.1-ohos.1-preview.1')
         $project.Project.PropertyGroup.OpenHarmonyTarget | Should -Contain 'true'
     }
 
@@ -42,20 +42,20 @@ Describe 'XEngine clean consumer fixture' {
 
     It 'discovers exactly the immutable runtime packages from a produced package directory' {
         $packageRoot = Join-Path ([IO.Path]::GetTempPath()) ('xengine-consumer-packages-' + [guid]::NewGuid().ToString('N'))
-        $crossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.42.42.42-dev.nupkg'
+        $crossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.11.0.1-ohos.1-preview.1.nupkg'
         try {
             New-Item -ItemType Directory -Path $packageRoot,(Split-Path $crossPackage) -Force | Out-Null
             @(
-                'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.1.nupkg',
-                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.10.0.10-ohos.2-preview.1.nupkg'
+                'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.1.nupkg',
+                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.11.0.1-ohos.1-preview.1.nupkg'
             ) | ForEach-Object { New-Item -ItemType File -Path (Join-Path $packageRoot $_) -Force | Out-Null }
             New-Item -ItemType File -Path $crossPackage -Force | Out-Null
 
             $inputs = Resolve-CleanConsumerPackageInputs -RuntimePackageDirectory $packageRoot -PublishAotCrossPackagePath $crossPackage
 
             @($inputs.RuntimePackages | ForEach-Object { [IO.Path]::GetFileName($_) } | Sort-Object) | Should -Be @(
-                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.10.0.10-ohos.2-preview.1.nupkg',
-                'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.1.nupkg'
+                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.11.0.1-ohos.1-preview.1.nupkg',
+                'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.1.nupkg'
             )
             @($inputs.SourcePackages).Count | Should -Be 3
         }
@@ -66,12 +66,12 @@ Describe 'XEngine clean consumer fixture' {
 
     It 'rejects a cross compiler package outside the immutable release contract' {
         $packageRoot = Join-Path ([IO.Path]::GetTempPath()) ('xengine-consumer-packages-' + [guid]::NewGuid().ToString('N'))
-        $unexpectedCrossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.42.42.43-dev.nupkg'
+        $unexpectedCrossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.11.0.1-ohos.1-preview.2.nupkg'
         try {
             New-Item -ItemType Directory -Path $packageRoot,(Split-Path $unexpectedCrossPackage) -Force | Out-Null
             @(
-                'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.1.nupkg',
-                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.10.0.10-ohos.2-preview.1.nupkg'
+                'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.1.nupkg',
+                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.11.0.1-ohos.1-preview.1.nupkg'
             ) | ForEach-Object { New-Item -ItemType File -Path (Join-Path $packageRoot $_) -Force | Out-Null }
             New-Item -ItemType File -Path $unexpectedCrossPackage -Force | Out-Null
 
@@ -86,13 +86,13 @@ Describe 'XEngine clean consumer fixture' {
 
     It 'rejects additional packages in the runtime release directory' {
         $packageRoot = Join-Path ([IO.Path]::GetTempPath()) ('xengine-consumer-packages-' + [guid]::NewGuid().ToString('N'))
-        $crossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.42.42.42-dev.nupkg'
+        $crossPackage = Join-Path $packageRoot 'cross\OpenHarmony.NET.PublishAotCross.11.0.1-ohos.1-preview.1.nupkg'
         try {
             New-Item -ItemType Directory -Path $packageRoot,(Split-Path $crossPackage) -Force | Out-Null
             @(
-                'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.1.nupkg',
-                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.10.0.10-ohos.2-preview.1.nupkg',
-                'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.2.nupkg'
+                'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.1.nupkg',
+                'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.11.0.1-ohos.1-preview.1.nupkg',
+                'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.2.nupkg'
             ) | ForEach-Object { New-Item -ItemType File -Path (Join-Path $packageRoot $_) -Force | Out-Null }
             New-Item -ItemType File -Path $crossPackage -Force | Out-Null
 
@@ -131,8 +131,8 @@ Describe 'XEngine clean consumer fixture' {
     It 'rejects runtime packages that do not match the release SHA256SUMS' {
         $packageRoot = Join-Path ([IO.Path]::GetTempPath()) ('xengine-consumer-runtime-hashes-' + [guid]::NewGuid().ToString('N'))
         $checksumsPath = Join-Path $packageRoot 'SHA256SUMS'
-        $x64Package = Join-Path $packageRoot 'OpenHarmony.NET.Runtime.NativeAot.x86_64.10.0.10-ohos.2-preview.1.nupkg'
-        $arm64Package = Join-Path $packageRoot 'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.10.0.10-ohos.2-preview.1.nupkg'
+        $x64Package = Join-Path $packageRoot 'OpenHarmony.NET.Runtime.NativeAot.x86_64.11.0.1-ohos.1-preview.1.nupkg'
+        $arm64Package = Join-Path $packageRoot 'OpenHarmony.NET.Runtime.NativeAot.arm64-v8a.11.0.1-ohos.1-preview.1.nupkg'
         try {
             New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
             [IO.File]::WriteAllBytes($x64Package, [byte[]](1))
@@ -172,7 +172,7 @@ $('0' * 64)  $([IO.Path]::GetFileName($arm64Package))
 
         $artifact = Join-Path ([IO.Path]::GetTempPath()) ('xengine-consumer-leak-' + [guid]::NewGuid().ToString('N') + '.txt')
         try {
-            Write-Utf8File -Path $artifact -Content 'source=D:/Engine/OHOS/OpenHarmony.NET.Runtime/releases/10.0.10-ohos.2-preview.1'
+            Write-Utf8File -Path $artifact -Content 'source=D:/Engine/OHOS/OpenHarmony.NET.Runtime/releases/11.0.1-ohos.1-preview.1'
             { Assert-NoSourceLeaks -Paths @($artifact) -ForbiddenRoots $forbiddenRoots } | Should -Throw '*forbidden local path*'
         }
         finally {
